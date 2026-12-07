@@ -17,7 +17,7 @@ namespace KeyCode;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private enum VueGauche { Explorateur, Recherche, Extensions }
+    private enum VueGauche { Explorateur, Recherche, Extensions, Debogage }
 
     private VueGauche _vueGauche = VueGauche.Explorateur;
     private TextEditor? _editeurAuDetail;
@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         AppEvents.AideIADemandee += (_, _, _) => Dispatcher.InvokeAsync(() => AfficherGemini());
 
         Terminal.DemandeMasquage += () => BasculerTerminal();
+        AppEvents.DebogageActionDemandee += SurActionDebogage;
 
         InitialiserPaletteCommandes();
         InitialiserExtensions();
@@ -137,6 +138,7 @@ public partial class MainWindow : Window
             new("Édition : Aller à la ligne...", "Ctrl+G", () => { if (Contexte.EditeurActif != null) Recherche.AfficherAllerALigne(); }),
             new("Édition : Rechercher dans les fichiers", "Ctrl+Maj+F", AfficherRechercheFichiers),
             new("Édition : Supprimer les espaces en fin de ligne", "", SupprimerEspacesFinDeLigne),
+            new("Exécuter : Exécuter et déboguer (panneau)", "Ctrl+Maj+D", AfficherDebogage),
             new("Exécuter : Lancer le fichier actif", "F5", ExecuterFichier),
             new("Code Runner : Exécuter la sélection ou le fichier", "Ctrl+Alt+N", ExecuterCode),
             new("Exécuter : Arrêter l'exécution", "", () => Terminal.Arreter()),
@@ -295,12 +297,98 @@ public partial class MainWindow : Window
             AfficherExtensions();
     }
 
+    private void ActiviteDebogage_Click(object sender, RoutedEventArgs e)
+    {
+        if (PanneauGauche.Visibility == Visibility.Visible && _vueGauche == VueGauche.Debogage)
+            BasculerExplorateur();
+        else
+            AfficherDebogage();
+    }
+
+    private void AfficherDebogage()
+    {
+        _vueGauche = VueGauche.Debogage;
+        if (PanneauGauche.Visibility != Visibility.Visible) BasculerExplorateur();
+        AppliquerVueGauche();
+    }
+
+    /// <summary>Lance le fichier Python actif sous debugpy ; les autres fichiers sont exécutés normalement.</summary>
+    private void DemarrerDebogage()
+    {
+        if (!Onglets.EnregistrerActif()) return;
+        var actif = Contexte.CheminActif;
+        if (actif == null) return;
+
+        // Configuration choisie dans launch.json (sinon : le fichier actif)
+        var config = LaunchJsonService.ConfigurationActive(Contexte.DossierRacine, actif, out var erreurLaunch);
+        if (erreurLaunch != null)
+        {
+            MessageBox.Show("launch.json ignoré : " + erreurLaunch,
+                "Exécuter et déboguer", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        var chemin = config?.Programme ?? actif;
+        if (!File.Exists(chemin))
+        {
+            MessageBox.Show("Programme introuvable : " + chemin,
+                "Exécuter et déboguer", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var extension = Path.GetExtension(chemin).ToLowerInvariant();
+        if (extension is not (".py" or ".pyw"))
+        {
+            if (string.Equals(chemin, actif, StringComparison.OrdinalIgnoreCase))
+            {
+                ExecuterFichier();
+            }
+            else
+            {
+                if (Terminal.Visibility != Visibility.Visible) BasculerTerminal();
+                Terminal.Executer(chemin);
+            }
+            return;
+        }
+
+        if (Terminal.Visibility != Visibility.Visible) BasculerTerminal();
+
+        var port = DebogageService.PortLibre();
+        var python = config?.Python ?? "python";
+        var suite = config != null && config.Arguments.Length > 0 ? " " + config.Arguments : "";
+        var arguments = $"-u -Xfrozen_modules=off -m debugpy --listen 127.0.0.1:{port} --wait-for-client \"{chemin}\"{suite}";
+        Terminal.ExecuterCommande(chemin, python, arguments, "Débogage", _ => DebogageService.Terminer());
+        _ = DebogageService.DemarrerAsync(chemin, port);
+    }
+
+    private void ArreterDebogage()
+    {
+        Terminal.Arreter();
+        DebogageService.Terminer();
+    }
+
+    /// <summary>Actions demandées par le panneau « Exécuter et déboguer » (via AppEvents).</summary>
+    private void SurActionDebogage(string action) => Dispatcher.InvokeAsync(() =>
+    {
+        switch (action)
+        {
+            case "executer": DemarrerDebogage(); break;
+            case "continuer": DebogageService.Continuer(); break;
+            case "pas": DebogageService.PasSuivant(); break;
+            case "entrer": DebogageService.PasEntrant(); break;
+            case "sortir": DebogageService.PasSortant(); break;
+            case "arreter": ArreterDebogage(); break;
+            case "terminal": OuvrirShell(); break;
+            case "gemini": AfficherGemini(); break;
+        }
+    });
+
     private void Extensions_Click(object sender, RoutedEventArgs e) => AfficherExtensions();
 
     /// <summary>Affiche la vue choisie dans le panneau gauche et met à jour la barre d'activité.</summary>
     private void AppliquerVueGauche()
     {
         PanneauExtensions.Visibility = _vueGauche == VueGauche.Extensions ? Visibility.Visible : Visibility.Collapsed;
+        PanneauDebogage.Visibility = _vueGauche == VueGauche.Debogage ? Visibility.Visible : Visibility.Collapsed;
 
         if (_vueGauche == VueGauche.Recherche)
             RechercheFichiers.Afficher();
@@ -316,6 +404,7 @@ public partial class MainWindow : Window
         ActExplorateur.Tag = visible && _vueGauche == VueGauche.Explorateur ? "Actif" : null;
         ActRecherche.Tag = visible && _vueGauche == VueGauche.Recherche ? "Actif" : null;
         ActExtensions.Tag = visible && _vueGauche == VueGauche.Extensions ? "Actif" : null;
+        ActDebogage.Tag = visible && _vueGauche == VueGauche.Debogage ? "Actif" : null;
     }
 
     /// <summary>Ouvre le panneau Extensions ; une requête non nulle remplit le champ de recherche ("" = tout effacer).</summary>
@@ -842,6 +931,19 @@ public partial class MainWindow : Window
 
     private void Fenetre_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        var fn = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (DebogageService.EnSession && (fn is Key.F5 or Key.F10 or Key.F11))
+        {
+            var majDebogage = Keyboard.Modifiers == ModifierKeys.Shift;
+            if (fn == Key.F5 && majDebogage) ArreterDebogage();
+            else if (fn == Key.F5) DebogageService.Continuer();
+            else if (fn == Key.F10) DebogageService.PasSuivant();
+            else if (fn == Key.F11 && majDebogage) DebogageService.PasSortant();
+            else DebogageService.PasEntrant();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.F5)
         {
             ExecuterFichier();
@@ -883,6 +985,7 @@ public partial class MainWindow : Window
             case Key.E when maj && !alt: ActiviteExplorateur_Click(this, new RoutedEventArgs()); e.Handled = true; break;
             case Key.F when maj && !alt: AfficherRechercheFichiers(); e.Handled = true; break;
             case Key.X when maj && !alt: AfficherExtensions(); e.Handled = true; break;
+            case Key.D when maj && !alt: AfficherDebogage(); e.Handled = true; break;
             case Key.J when !maj && !alt: BasculerTerminal(); e.Handled = true; break;
             case Key.I when alt && !maj: BasculerGemini(); e.Handled = true; break;
             case Key.N when alt && !maj && ExtensionsService.EstActive(ExtensionsService.IdCodeRunner):

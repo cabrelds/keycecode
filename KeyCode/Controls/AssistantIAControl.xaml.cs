@@ -32,6 +32,7 @@ public partial class AssistantIAControl : UserControl
     };
 
     private static readonly Regex _rxBlocCode = new(@"```([A-Za-z0-9#+\-]*)\r?\n([\s\S]*?)```", RegexOptions.Compiled);
+    private static readonly Regex _rxActions = new(@"<keyce-actions>([\s\S]*?)</keyce-actions>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly List<GeminiService.MessageChat> _historique = new();
     private readonly List<Conversation> _archives = new();
@@ -240,8 +241,8 @@ public partial class AssistantIAControl : UserControl
         _modeAgent = !_modeAgent;
         BoutonAgent.Tag = _modeAgent ? "Actif" : null;
         BoutonAgent.ToolTip = _modeAgent
-            ? "Mode Agent activé : Gemini renvoie les modifications complètes, un bloc par fichier"
-            : "Mode Agent (désactivé) : Gemini renvoie les modifications complètes, un bloc par fichier";
+            ? "Mode Agent activé : Gemini peut proposer de créer, modifier ou supprimer des fichiers (avec votre confirmation)"
+            : "Mode Agent (désactivé) : Gemini peut proposer de créer, modifier ou supprimer des fichiers (avec votre confirmation)";
     }
 
     private void Contexte_Click(object sender, RoutedEventArgs e)
@@ -763,10 +764,7 @@ public partial class AssistantIAControl : UserControl
         var chemin = Contexte.CheminActif;
 
         if (_modeAgent)
-        {
-            sb.AppendLine("Mode agent activé : réponds avec les modifications complètes à appliquer, " +
-                          "un bloc de code par fichier, précédé du nom du fichier.");
-        }
+            AjouterConsignesAgent(sb);
 
         foreach (var (nom, cheminMention) in _mentions)
         {
@@ -893,6 +891,10 @@ public partial class AssistantIAControl : UserControl
 
     private void ConstruireContenuFormate(StackPanel pile, string texte)
     {
+        var actions = _rxActions.Matches(texte).Select(a => a.Groups[1].Value).ToList();
+        if (actions.Count > 0)
+            texte = _rxActions.Replace(texte, "");
+
         var dernierIndex = 0;
         foreach (Match m in _rxBlocCode.Matches(texte))
         {
@@ -914,6 +916,187 @@ public partial class AssistantIAControl : UserControl
             if (!string.IsNullOrEmpty(reste))
                 AjouterTexteProse(pile, reste);
         }
+
+        foreach (var json in actions)
+            AjouterCarteActions(pile, json);
+    }
+
+    private void AjouterConsignesAgent(StringBuilder sb)
+    {
+        var racine = Contexte.DossierRacine;
+
+        sb.AppendLine("MODE AGENT ACTIVÉ. Tu peux créer des dossiers, créer ou écraser des fichiers et supprimer des fichiers ou dossiers du projet ouvert.");
+        sb.AppendLine("Pour cela, termine ta réponse par UN SEUL bloc de cette forme exacte (JSON valide, sans bloc ``` autour) :");
+        sb.AppendLine("<keyce-actions>");
+        sb.AppendLine("{\"actions\":[");
+        sb.AppendLine("  {\"type\":\"creer_dossier\",\"chemin\":\"MonProjet/src\"},");
+        sb.AppendLine("  {\"type\":\"ecrire_fichier\",\"chemin\":\"MonProjet/src/main.py\",\"contenu\":\"print('bonjour')\\n\"},");
+        sb.AppendLine("  {\"type\":\"supprimer_fichier\",\"chemin\":\"MonProjet/ancien.txt\"},");
+        sb.AppendLine("  {\"type\":\"supprimer_dossier\",\"chemin\":\"MonProjet/vieux\"}");
+        sb.AppendLine("]}");
+        sb.AppendLine("</keyce-actions>");
+        sb.AppendLine("Règles : chemins relatifs au dossier ouvert, avec / comme séparateur, jamais absolus, jamais de « .. ». " +
+                      "Pour ecrire_fichier, donne le contenu COMPLET du fichier dans une chaîne JSON correctement échappée (\\n, \\\", \\\\). " +
+                      "Ne supprime rien sans demande explicite de l'utilisateur. " +
+                      "Explique brièvement ce que tu fais avant le bloc : l'utilisateur devra confirmer avant toute modification.");
+
+        if (string.IsNullOrWhiteSpace(racine) || !Directory.Exists(racine))
+        {
+            sb.AppendLine("Aucun dossier n'est ouvert : dis à l'utilisateur d'ouvrir d'abord un dossier et ne produis aucun bloc d'actions.");
+            return;
+        }
+
+        sb.AppendLine($"Dossier ouvert : {Path.GetFileName(racine.TrimEnd(Path.DirectorySeparatorChar))}. Contenu actuel (chemins relatifs, 150 maximum) :");
+        foreach (var f in ListerFichiersProjet(racine)
+                     .Select(c => Path.GetRelativePath(racine, c).Replace('\\', '/'))
+                     .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
+                     .Take(150))
+        {
+            sb.AppendLine("- " + f);
+        }
+    }
+
+    private void AjouterCarteActions(StackPanel pile, string json)
+    {
+        var actions = AgentFichiersService.Analyser(json, out var erreurAnalyse);
+        if (actions == null)
+        {
+            AjouterTexteProse(pile, "⚠ Actions de l'agent illisibles : " + erreurAnalyse);
+            return;
+        }
+
+        var racine = Contexte.DossierRacine;
+        var contenu = new StackPanel();
+        var cadre = new Border
+        {
+            Background = ThemeManager.Pinceau("ThemeFondTertiaire"),
+            BorderBrush = ThemeManager.Pinceau("ThemeAccent"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 4, 0, 6),
+            Child = contenu
+        };
+
+        contenu.Children.Add(new TextBlock
+        {
+            Text = $"⚡ Actions proposées par l'agent ({actions.Count})",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ThemeManager.Pinceau("ThemeTexte"),
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+
+        var lignes = new StackPanel();
+        var valides = new List<AgentFichiersService.ActionAgent>();
+
+        foreach (var a in actions)
+        {
+            var refus = AgentFichiersService.Verifier(racine, a, out var complet);
+            var suppression = a.Type is AgentFichiersService.TypeAction.SupprimerFichier
+                                     or AgentFichiersService.TypeAction.SupprimerDossier;
+            var libelle = a.Type switch
+            {
+                AgentFichiersService.TypeAction.CreerDossier => "✚ Créer le dossier",
+                AgentFichiersService.TypeAction.EcrireFichier => "✎ Écrire le fichier",
+                AgentFichiersService.TypeAction.SupprimerFichier => "🗑 Supprimer le fichier",
+                _ => "🗑 Supprimer le dossier"
+            };
+
+            var texte = libelle + " " + a.Chemin.Replace('\\', '/');
+            if (refus == null)
+            {
+                valides.Add(a);
+                if (a.Type == AgentFichiersService.TypeAction.EcrireFichier && File.Exists(complet))
+                    texte += " (écrase l'existant)";
+            }
+            else
+            {
+                texte += " — refusé : " + refus;
+            }
+
+            lignes.Children.Add(new TextBlock
+            {
+                Text = texte,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 2),
+                Foreground = refus != null
+                    ? ThemeManager.Pinceau("ThemeTexteSecondaire")
+                    : suppression ? ThemeManager.Pinceau("ThemeErreur") : ThemeManager.Pinceau("ThemeTexte")
+            });
+        }
+
+        contenu.Children.Add(new ScrollViewer
+        {
+            MaxHeight = 180,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = lignes
+        });
+
+        var resume = new TextBlock
+        {
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+            Foreground = ThemeManager.Pinceau("ThemeTexteSecondaire")
+        };
+
+        if (valides.Count == 0)
+        {
+            resume.Text = "Aucune action applicable.";
+            contenu.Children.Add(resume);
+            pile.Children.Add(cadre);
+            return;
+        }
+
+        var btnAppliquer = CreerMiniBouton("Appliquer");
+        var btnIgnorer = CreerMiniBouton("Ignorer");
+        var boutons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        boutons.Children.Add(btnAppliquer);
+        boutons.Children.Add(btnIgnorer);
+        contenu.Children.Add(boutons);
+        contenu.Children.Add(resume);
+
+        btnIgnorer.Click += (_, _) =>
+        {
+            btnAppliquer.IsEnabled = false;
+            btnIgnorer.IsEnabled = false;
+            resume.Text = "Actions ignorées.";
+        };
+
+        btnAppliquer.Click += (_, _) =>
+        {
+            var suppressions = valides
+                .Where(x => x.Type is AgentFichiersService.TypeAction.SupprimerFichier
+                                   or AgentFichiersService.TypeAction.SupprimerDossier)
+                .ToList();
+
+            if (suppressions.Count > 0)
+            {
+                var liste = string.Join("\n", suppressions.Take(10).Select(x => "• " + x.Chemin.Replace('\\', '/')));
+                var rep = MessageBox.Show(
+                    $"L'agent veut SUPPRIMER définitivement {suppressions.Count} élément(s) :\n\n{liste}\n\nCette action est irréversible. Continuer ?",
+                    "Confirmer les suppressions",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (rep != MessageBoxResult.Yes) return;
+            }
+
+            btnAppliquer.IsEnabled = false;
+            btnIgnorer.IsEnabled = false;
+
+            var resultats = AgentFichiersService.Executer(racine ?? "", valides);
+            _cacheHeure = DateTime.MinValue;
+
+            var ok = resultats.Count(r => r.Succes);
+            var echecs = resultats.Where(r => !r.Succes).ToList();
+            resume.Text = $"✔ {ok} action(s) appliquée(s)."
+                          + (echecs.Count > 0
+                              ? $"  ✖ {echecs.Count} échec(s) : " + string.Join(" ; ", echecs.Take(3).Select(r => r.Message))
+                              : "");
+        };
+
+        pile.Children.Add(cadre);
     }
 
     private static void AjouterTexteProse(StackPanel pile, string prose)

@@ -321,7 +321,7 @@
                             </StackPanel>
                         </Button>
                         <Button x:Name="BoutonAgent"
-                                ToolTip="Mode Agent (désactivé) : Gemini renvoie les modifications complètes, un bloc par fichier"
+                                ToolTip="Mode Agent (désactivé) : Gemini peut proposer de créer, modifier ou supprimer des fichiers (avec votre confirmation)"
                                 Style="{StaticResource BoutonOutilIA}" Click="Agent_Click">
                             <Path Data="M9,1 L3,9 H8 L7,15 L13,6 H8 Z"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"

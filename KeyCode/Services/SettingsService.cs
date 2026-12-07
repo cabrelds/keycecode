@@ -33,6 +33,9 @@ public static class SettingsService
     public static List<string> ExtensionsSansMiseAJourAuto { get; set; } = new();
     public static string VarianteTheme { get; set; } = "";
 
+    // Points d'arrêt du débogueur : « ligne|chemin complet »
+    public static List<string> PointsArret { get; set; } = new();
+
     private static readonly string _dossier =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeyCode");
 
@@ -57,6 +60,7 @@ public static class SettingsService
         public List<string>? ExtensionsDesactivees { get; set; } = new();
         public List<string>? ExtensionsSansMiseAJourAuto { get; set; } = new();
         public string? VarianteTheme { get; set; } = "";
+        public List<string>? PointsArret { get; set; } = new();
     }
 
     public static void Charger()
@@ -98,6 +102,7 @@ public static class SettingsService
             VarianteTheme = string.Equals(donnees.VarianteTheme, "OneDarkPro", StringComparison.OrdinalIgnoreCase)
                 ? "OneDarkPro"
                 : "";
+            PointsArret = NettoyerListe(donnees.PointsArret);
         }
         catch (Exception)
         {
@@ -128,7 +133,8 @@ public static class SettingsService
                 ExtensionsInstallees = ExtensionsInstallees ?? new List<string>(),
                 ExtensionsDesactivees = ExtensionsDesactivees ?? new List<string>(),
                 ExtensionsSansMiseAJourAuto = ExtensionsSansMiseAJourAuto ?? new List<string>(),
-                VarianteTheme = VarianteTheme ?? ""
+                VarianteTheme = VarianteTheme ?? "",
+                PointsArret = PointsArret ?? new List<string>()
             };
 
             var temporaire = _fichier + ".tmp";
@@ -159,6 +165,7 @@ public static class SettingsService
         ExtensionsDesactivees = new List<string>();
         ExtensionsSansMiseAJourAuto = new List<string>();
         VarianteTheme = "";
+        PointsArret = new List<string>();
     }
 
     private static List<string> NettoyerListe(List<string>? liste) =>

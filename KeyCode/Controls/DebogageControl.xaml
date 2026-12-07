@@ -1,0 +1,105 @@
+<UserControl x:Class="KeyCode.Controls.DebogageControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource ThemeFondSecondaire}">
+
+    <UserControl.Resources>
+        <Style TargetType="Hyperlink">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeLien}"/>
+            <Setter Property="TextDecorations" Value="None"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource ThemeLien}"/>
+                    <Setter Property="TextDecorations" Value="Underline"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="EXÉCUTER ET DÉBOGUER" FontSize="11" FontWeight="SemiBold"
+                   Margin="20,12,12,10" Foreground="{DynamicResource ThemeTexteSecondaire}"/>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="20,6,20,16">
+                <Border x:Name="BarreDebogage" Visibility="Collapsed" Margin="0,0,0,16" Padding="10,8"
+                        Background="{DynamicResource ThemeFondTertiaire}"
+                        BorderBrush="{DynamicResource ThemeAccent}" BorderThickness="1" CornerRadius="6">
+                    <StackPanel>
+                        <TextBlock x:Name="TexteEtat" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource ThemeTexte}"/>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="BtnContinuer" Content="▶ Continuer (F5)" Click="Continuer_Click"
+                                    FontSize="11" Padding="8,4" Margin="0,0,6,6"
+                                    Style="{StaticResource BoutonSecondaireVsCode}"/>
+                            <Button x:Name="BtnPas" Content="Pas à pas (F10)" Click="Pas_Click"
+                                    FontSize="11" Padding="8,4" Margin="0,0,6,6"
+                                    Style="{StaticResource BoutonSecondaireVsCode}"/>
+                            <Button x:Name="BtnEntrer" Content="Entrer (F11)" Click="Entrer_Click"
+                                    FontSize="11" Padding="8,4" Margin="0,0,6,6"
+                                    Style="{StaticResource BoutonSecondaireVsCode}"/>
+                            <Button x:Name="BtnSortir" Content="Sortir (Maj+F11)" Click="Sortir_Click"
+                                    FontSize="11" Padding="8,4" Margin="0,0,6,6"
+                                    Style="{StaticResource BoutonSecondaireVsCode}"/>
+                            <Button x:Name="BtnArreter" Content="■ Arrêter (Maj+F5)" Click="Arreter_Click"
+                                    FontSize="11" Padding="8,4" Margin="0,0,6,6"
+                                    Style="{StaticResource BoutonSecondaireVsCode}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel x:Name="ZoneInspection" Visibility="Collapsed" Margin="0,0,0,16">
+                    <TextBlock Text="VARIABLES" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource ThemeTexteSecondaire}"/>
+                    <TreeView x:Name="ArbreVariables" Margin="0,6,0,0" MaxHeight="280"
+                              Background="Transparent" BorderThickness="0"/>
+                    <TextBlock Text="PILE D'APPELS" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,0"
+                               Foreground="{DynamicResource ThemeTexteSecondaire}"/>
+                    <StackPanel x:Name="ListePile" Margin="0,6,0,0"/>
+                </StackPanel>
+                <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource ThemeTexte}">
+                    <Hyperlink Click="OuvrirFichier_Click">Ouvrir un fichier</Hyperlink><Run Text=" qui peut être débogué ou exécuté."/>
+                </TextBlock>
+
+                <Button Margin="0,14,0,14" Padding="12,9" Click="Executer_Click"
+                        Background="{DynamicResource ThemeBoutonExt}"
+                        Style="{StaticResource BoutonPrimaireVsCode}">
+                    <TextBlock Text="Exécuter et déboguer" TextWrapping="Wrap" TextAlignment="Center"
+                               FontSize="13" FontWeight="SemiBold"/>
+                </Button>
+
+                <StackPanel x:Name="ZoneConfigs" Visibility="Collapsed" Margin="0,0,0,14">
+                    <TextBlock Text="CONFIGURATION (launch.json)" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource ThemeTexteSecondaire}"/>
+                    <ComboBox x:Name="ListeConfigs" Margin="0,6,0,0" SelectionChanged="Config_Changed"/>
+                </StackPanel>
+
+                <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource ThemeTexte}">
+                    <Run Text="Pour personnaliser Exécuter et déboguer, "/><Hyperlink Click="LaunchJson_Click">créez un fichier launch.json</Hyperlink><Run Text="."/>
+                </TextBlock>
+
+                <TextBlock TextWrapping="Wrap" FontSize="13" Margin="0,14,0,0"
+                           Foreground="{DynamicResource ThemeTexte}">
+                    <Run Text="Déboguer à l'aide d'une "/><Hyperlink Click="Terminal_Click">commande terminal</Hyperlink><Run Text=" ou dans une "/><Hyperlink Click="Conversation_Click">conversation interactive</Hyperlink><Run Text="."/>
+                </TextBlock>
+                <Border BorderBrush="{DynamicResource ThemeBordure}" BorderThickness="0,1,0,0"
+                        Margin="0,18,0,0" Padding="0,12,0,0">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center">
+                                <Hyperlink Click="ToutSupprimerPoints_Click">Tout supprimer</Hyperlink>
+                            </TextBlock>
+                            <TextBlock x:Name="TitrePoints" Text="POINTS D'ARRÊT" FontSize="11" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ThemeTexteSecondaire}"/>
+                        </DockPanel>
+                        <StackPanel x:Name="ListePoints" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="AucunPoint" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"
+                                   Text="Cliquez dans la marge de l'éditeur (ou F9) pour poser un point d'arrêt."
+                                   Foreground="{DynamicResource ThemeTexteSecondaire}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

@@ -127,6 +127,55 @@ public partial class TerminalControl : UserControl
         Saisie.Focus();
     }
 
+    /// <summary>Lance une commande (débogueur) dans la vue Exécution : sortie colorée, liens et saisie.</summary>
+    public void ExecuterCommande(string chemin, string executable, string arguments, string titre, Action<int>? surFin = null)
+    {
+        var numero = ++_numeroExecution;
+        _dernierFichierExecute = chemin;
+
+        Arreter();
+        EffacerExecution();
+        DiagnosticService.EffacerErreursExecution();
+
+        OngletExecution.IsChecked = true;
+        BoutonDemanderGemini.Visibility = Visibility.Collapsed;
+
+        AjouterLigneSysteme($"> {titre} : {Path.GetFileName(chemin)}");
+
+        var dossier = Path.GetDirectoryName(chemin) ?? Environment.CurrentDirectory;
+        _runner.DemarrerCommande(executable, arguments, dossier, titre,
+            (texte, estErreur) =>
+            {
+                if (numero != _numeroExecution) return;
+                EnfilerSortie(texte, estErreur);
+            },
+            code =>
+            {
+                if (numero != _numeroExecution) return;
+                Dispatcher.InvokeAsync(() =>
+                {
+                    ViderFileAffichage();
+                    var contenuTotal = _journalExecution.ToString();
+                    DiagnosticService.DernierJournalExecution = contenuTotal.Length > 3500
+                        ? contenuTotal[^3500..]
+                        : contenuTotal;
+                    DiagnosticService.AnalyserSortieExecution(contenuTotal, _dernierFichierExecute);
+
+                    var msgFin = code == 0
+                        ? "\n[Programme terminé]\n"
+                        : $"\n[Programme terminé avec le code {code}]\n";
+                    AjouterSegment(msgFin, code == 0 ? "ThemeSucces" : "ThemeErreur", gras: true);
+
+                    if (code != 0 || DiagnosticService.ObtenirPourFichier(_dernierFichierExecute).Count > 0)
+                        BoutonDemanderGemini.Visibility = Visibility.Visible;
+
+                    surFin?.Invoke(code);
+                });
+            });
+
+        Saisie.Focus();
+    }
+
     /// <summary>Stoppe le programme en cours d'exécution.</summary>
     public void Arreter() => _runner.Arreter();
 
