@@ -101,6 +101,18 @@ public class Runner
         });
     }
 
+    /// <summary>Lance une commande quelconque (ex. : débogueur) avec les mêmes flux que Demarrer.</summary>
+    public void DemarrerCommande(
+        string executable,
+        string arguments,
+        string dossier,
+        string nom,
+        Action<string, bool> surSortie,
+        Action<int> surFin)
+    {
+        Task.Run(() => Lancer(executable, arguments, nom, dossier, surSortie, surFin));
+    }
+
     private void ExecuterCSharp(string fichier, string dossier, Action<string, bool> surSortie, Action<int> surFin)
     {
         var csproj = TrouverCsproj(dossier);

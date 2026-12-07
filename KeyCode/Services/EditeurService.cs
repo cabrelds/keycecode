@@ -37,6 +37,7 @@ public static class EditeurService
         public CompletionWindow? Completion { get; set; }
         public MarqueurService? Marqueurs { get; set; }
         public DecorationsRenderer? Decorations { get; set; }
+        public PointsArretMarge? PointsArret { get; set; }
     }
 
     private static readonly ConditionalWeakTable<TextEditor, EtatEditeur> _etats = new();
@@ -62,6 +63,8 @@ public static class EditeurService
         AppEvents.ThemeChange += _ => ReconfigurerTous();
         AppEvents.DiagnosticsChanges += MettreAJourMarqueursTous;
         AppEvents.ExtensionsChangees += SurExtensionsChangees;
+        PointsArretService.PointsChanges += SurPointsArretChanges;
+        DebogageService.PauseChange += SurPauseChange;
     }
 
     /// <summary>Configure un éditeur. chemin vaut null pour un onglet pas encore enregistré.</summary>
@@ -78,6 +81,13 @@ public static class EditeurService
         editeur.Options.ConvertTabsToSpaces = Extension(chemin) != ".go";
         editeur.Options.EnableHyperlinks = true;
         editeur.Options.EnableEmailHyperlinks = false;
+
+        if (etat.PointsArret == null)
+        {
+            etat.PointsArret = new PointsArretMarge(editeur);
+            editeur.TextArea.LeftMargins.Insert(0, etat.PointsArret);
+        }
+        etat.PointsArret.Recharger(chemin);
 
         AppliquerApparence(editeur, etat);
         ConfigurerIndentation(editeur, etat);
@@ -125,6 +135,31 @@ public static class EditeurService
             };
             if (editeur.Dispatcher.CheckAccess()) action();
             else editeur.Dispatcher.InvokeAsync(action);
+        }
+    }
+
+    /// <summary>Les points d'arrêt ont changé ailleurs (panneau, « Tout supprimer ») : recharge les marges.</summary>
+    private static void SurPointsArretChanges(string? chemin, object? source)
+    {
+        foreach (var editeur in EditeursVivants())
+        {
+            if (!_etats.TryGetValue(editeur, out var etat) || etat.PointsArret == null) continue;
+            if (ReferenceEquals(etat.PointsArret, source)) continue;
+
+            var marge = etat.PointsArret;
+            var action = () => marge.Recharger(etat.Chemin);
+            if (editeur.Dispatcher.CheckAccess()) action();
+            else editeur.Dispatcher.InvokeAsync(action);
+        }
+    }
+
+    /// <summary>La pause du débogueur a changé : redessine la ligne jaune et la flèche dans tous les éditeurs.</summary>
+    private static void SurPauseChange()
+    {
+        foreach (var editeur in EditeursVivants())
+        {
+            if (!_etats.TryGetValue(editeur, out var etat) || etat.PointsArret == null) continue;
+            etat.PointsArret.MettreAJourPause();
         }
     }
 
@@ -443,7 +478,11 @@ public static class EditeurService
             PlanifierPliage(editeur, etat);
             PlanifierDiagnostic(editeur, etat);
         };
-        editeur.DocumentChanged += (_, _) => ConfigurerPliage(editeur, etat);
+        editeur.DocumentChanged += (_, _) =>
+        {
+            ConfigurerPliage(editeur, etat);
+            etat.PointsArret?.Recharger(etat.Chemin);
+        };
 
         editeur.TextArea.TextEntering += (_, e) => SurTextEntering(editeur, etat, e);
         editeur.TextArea.TextEntered += (_, e) => SurTextEntered(editeur, etat, e);
@@ -457,7 +496,12 @@ public static class EditeurService
         editeur.PreviewKeyDown += (_, e) =>
         {
             var mod = Keyboard.Modifiers;
-            if (e.Key == Key.Space && mod == ModifierKeys.Control)
+            if (e.Key == Key.F9 && mod == ModifierKeys.None)
+            {
+                e.Handled = true;
+                etat.PointsArret?.Basculer(editeur.TextArea.Caret.Line);
+            }
+            else if (e.Key == Key.Space && mod == ModifierKeys.Control)
             {
                 e.Handled = true;
                 ProposerCompletion(editeur, etat, forcer: true);

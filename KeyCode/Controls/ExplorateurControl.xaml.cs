@@ -25,6 +25,7 @@ public partial class ExplorateurControl : UserControl
         InitializeComponent();
 
         _iconesMaterial = ExtensionsService.EstActive(ExtensionsService.IdMaterialIcon);
+        AppEvents.DossierModifieParIA += () => Dispatcher.InvokeAsync(() => Actualiser());
         AppEvents.ExtensionsChangees += () => Dispatcher.InvokeAsync(() =>
         {
             var actif = ExtensionsService.EstActive(ExtensionsService.IdMaterialIcon);

@@ -55,4 +55,12 @@ public static class AppEvents
     // La page de détail d'une extension doit être affichée (paramètre : identifiant de l'extension)
     public static event Action<string>? ExtensionDemandee;
     public static void DemanderExtension(string id) => ExtensionDemandee?.Invoke(id);
+
+    // L'agent IA a créé, modifié ou supprimé des fichiers ou dossiers (l'explorateur doit se recharger)
+    public static event Action? DossierModifieParIA;
+    public static void SignalerDossierModifieParIA() => DossierModifieParIA?.Invoke();
+
+    // Action demandée depuis le panneau « Exécuter et déboguer » ("executer", "terminal" ou "gemini")
+    public static event Action<string>? DebogageActionDemandee;
+    public static void DemanderActionDebogage(string action) => DebogageActionDemandee?.Invoke(action);
 }
